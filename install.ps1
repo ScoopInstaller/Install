@@ -592,9 +592,6 @@ function Add-DefaultConfig {
             }
         }
     }
-
-    # save current datetime to last_update
-    Add-Config -Name 'last_update' -Value ([System.DateTime]::Now.ToString('o')) | Out-Null
 }
 
 function Test-CommandAvailable {
