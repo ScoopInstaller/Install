@@ -66,6 +66,43 @@ $env:SCOOP_GLOBAL='F:\GlobalScoopApps'
 irm get.scoop.sh | iex
 ```
 
+#### Custom Sources
+
+By default, the installer clones Scoop and the main bucket from GitHub, and
+downloads zip archives from GitHub when cloning fails. You can install from
+other sources instead, for example from a company mirror or without internet
+access. Each source can be a git repository, a zip archive, or both. A zip
+archive can be a URL, a local path or a UNC path. A source you do not specify
+keeps its GitHub default.
+
+```powershell
+# Install from zip archives on a network share
+.\install.ps1 -ScoopAppRepoZip '\\server\share\scoop.zip' -ScoopMainBucketRepoZip '\\server\share\main.zip'
+
+# Clone from a mirror, and install no main bucket
+.\install.ps1 -ScoopAppRepoGit 'https://git.example.com/mirror/scoop.git' -NoMainBucket
+```
+
+You can also set the sources with the environment variables `SCOOP_APP_REPO_GIT`,
+`SCOOP_APP_REPO_ZIP`, `SCOOP_MAIN_BUCKET_REPO_GIT` and `SCOOP_MAIN_BUCKET_REPO_ZIP`.
+A parameter takes precedence over its environment variable.
+
+When you clone Scoop from a custom git repository, the installer saves it as the
+`scoop_repo` config and its default branch as `scoop_branch`, so `scoop update`
+keeps using them. If the installer falls back to the zip archive, it cannot read
+the branch. If the branch is not `master`, set it before the first update:
+`scoop config scoop_branch <branch>`.
+
+When the main bucket comes from a zip archive, the first `scoop update` replaces
+it with a clone from GitHub. `scoop install` can also start this update. Scoop has
+no config for another main bucket repository. To use a mirror, replace the bucket
+yourself as soon as git is available, before you run one of these commands:
+
+```powershell
+scoop bucket rm main
+scoop bucket add main 'https://git.example.com/mirror/main.git'
+```
+
 #### For Admin
 
 Installation under the administrator console has been disabled by default for
