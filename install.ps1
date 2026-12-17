@@ -40,6 +40,22 @@
 .PARAMETER ScoopCacheDir
     Specifies cache directory.
     If not specified, caches will be downloaded to '$ScoopDir\cache'.
+.PARAMETER ScoopAppRepoGit
+    Specifies the git repository to clone Scoop from.
+    If neither -ScoopAppRepoGit nor -ScoopAppRepoZip is specified, the GitHub repository is used.
+.PARAMETER ScoopAppRepoZip
+    Specifies the zip archive to install Scoop from: a URL, a local path or a UNC path.
+    It is also the fallback when cloning fails.
+    If neither -ScoopAppRepoGit nor -ScoopAppRepoZip is specified, the GitHub archive is used.
+.PARAMETER ScoopMainBucketRepoGit
+    Specifies the git repository to clone the main bucket from.
+    If neither -ScoopMainBucketRepoGit nor -ScoopMainBucketRepoZip is specified, the GitHub repository is used.
+.PARAMETER ScoopMainBucketRepoZip
+    Specifies the zip archive to install the main bucket from: a URL, a local path or a UNC path.
+    It is also the fallback when cloning fails.
+    If neither -ScoopMainBucketRepoGit nor -ScoopMainBucketRepoZip is specified, the GitHub archive is used.
+.PARAMETER NoMainBucket
+    Install no main bucket. Overrides -ScoopMainBucketRepoGit and -ScoopMainBucketRepoZip.
 .PARAMETER NoProxy
     Bypass system proxy during the installation.
 .PARAMETER Proxy
@@ -59,6 +75,11 @@ param(
     [String] $ScoopDir,
     [String] $ScoopGlobalDir,
     [String] $ScoopCacheDir,
+    [String] $ScoopAppRepoGit,
+    [String] $ScoopAppRepoZip,
+    [String] $ScoopMainBucketRepoGit,
+    [String] $ScoopMainBucketRepoZip,
+    [Switch] $NoMainBucket,
     [Switch] $NoProxy,
     [Uri] $Proxy,
     [System.Management.Automation.PSCredential] $ProxyCredential,
@@ -513,7 +534,8 @@ function Use-Config {
     }
 
     try {
-        return (Get-Content $SCOOP_CONFIG_FILE -Raw | ConvertFrom-Json -ErrorAction Stop)
+        # Windows PowerShell reads a file without BOM with the ANSI code page by default
+        return (Get-Content $SCOOP_CONFIG_FILE -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop)
     } catch {
         Deny-Install "ERROR loading $SCOOP_CONFIG_FILE`: $($_.Exception.Message)"
     }
@@ -552,7 +574,7 @@ function Add-Config {
         $scoopConfig.PSObject.Properties.Remove($Name)
     }
 
-    ConvertTo-Json $scoopConfig | Set-Content $SCOOP_CONFIG_FILE -Encoding ASCII
+    ConvertTo-Json $scoopConfig | Out-UTF8File $SCOOP_CONFIG_FILE
     return $scoopConfig
 }
 
@@ -602,6 +624,114 @@ function Test-CommandAvailable {
     return [Boolean](Get-Command $Command -ErrorAction SilentlyContinue)
 }
 
+function Get-InstallSource {
+    $appGit = $ScoopAppRepoGit, $env:SCOOP_APP_REPO_GIT | Where-Object { -not [String]::IsNullOrEmpty($_) } | Select-Object -First 1
+    $appZip = $ScoopAppRepoZip, $env:SCOOP_APP_REPO_ZIP | Where-Object { -not [String]::IsNullOrEmpty($_) } | Select-Object -First 1
+    if (!$appGit -and !$appZip) {
+        $appGit = $SCOOP_PACKAGE_GIT_REPO
+        $appZip = $SCOOP_PACKAGE_REPO
+    }
+
+    $mainBucketGit = $null
+    $mainBucketZip = $null
+    if (!$NoMainBucket) {
+        $mainBucketGit = $ScoopMainBucketRepoGit, $env:SCOOP_MAIN_BUCKET_REPO_GIT | Where-Object { -not [String]::IsNullOrEmpty($_) } | Select-Object -First 1
+        $mainBucketZip = $ScoopMainBucketRepoZip, $env:SCOOP_MAIN_BUCKET_REPO_ZIP | Where-Object { -not [String]::IsNullOrEmpty($_) } | Select-Object -First 1
+        if (!$mainBucketGit -and !$mainBucketZip) {
+            $mainBucketGit = $SCOOP_MAIN_BUCKET_GIT_REPO
+            $mainBucketZip = $SCOOP_MAIN_BUCKET_REPO
+        }
+    }
+
+    return @{
+        AppGit        = $appGit
+        AppZip        = $appZip
+        MainBucketGit = $mainBucketGit
+        MainBucketZip = $mainBucketZip
+    }
+}
+
+function Add-SourceConfig {
+    param(
+        [Hashtable] $Source
+    )
+
+    # 'scoop update' resets the clone's origin to scoop_repo, which defaults to GitHub
+    if ($Source.AppGit -and $Source.AppGit -ne $SCOOP_PACKAGE_GIT_REPO) {
+        Write-Verbose "Adding config scoop_repo: $($Source.AppGit)"
+        Add-Config -Name 'scoop_repo' -Value $Source.AppGit | Out-Null
+
+        # It also switches to scoop_branch, which defaults to 'master'
+        if (Test-Path "$SCOOP_APP_DIR\.git") {
+            $branch = git -C $SCOOP_APP_DIR branch --show-current
+            if ($branch) {
+                Write-Verbose "Adding config scoop_branch: $branch"
+                Add-Config -Name 'scoop_branch' -Value $branch | Out-Null
+            }
+        }
+    }
+}
+
+function Import-Repository {
+    param(
+        [String] $GitUrl,
+        [String] $ZipSource,
+        [String] $Destination
+    )
+
+    $downloader = Get-Downloader
+
+    if ($GitUrl -and (Test-CommandAvailable('git'))) {
+        $old_https = $env:HTTPS_PROXY
+        $old_http = $env:HTTP_PROXY
+        try {
+            if ($downloader.Proxy) {
+                #define env vars for git when behind a proxy
+                $Env:HTTP_PROXY = $downloader.Proxy.Address
+                $Env:HTTPS_PROXY = $downloader.Proxy.Address
+            }
+            Write-Verbose "Cloning $GitUrl to $Destination"
+            git clone -q $GitUrl $Destination
+            if (-not $?) {
+                throw "Cloning $GitUrl failed."
+            }
+            return
+        } catch {
+            Write-Warning "$($_.Exception.Message)"
+            $Global:LASTEXITCODE = 0
+            if (Test-Path $Destination) {
+                Remove-Item $Destination -Recurse -Force
+            }
+        } finally {
+            $env:HTTPS_PROXY = $old_https
+            $env:HTTP_PROXY = $old_http
+        }
+    }
+
+    if (!$ZipSource) {
+        Deny-Install "Cannot install to ${Destination}: no zip archive to fall back to."
+        return
+    }
+
+    if (!(Test-Path $Destination)) {
+        New-Item -Type Directory $Destination | Out-Null
+    }
+    $zipFile = "$Destination\_source.zip"
+    $unzipTempDir = "$Destination\_tmp"
+    # WebClient copies local and UNC paths as well as it downloads URLs
+    Write-Verbose "Downloading $ZipSource to $zipFile"
+    $downloader.downloadFile($ZipSource, $zipFile)
+    Write-Verbose "Extracting $zipFile to $unzipTempDir"
+    Expand-ZipArchive $zipFile $unzipTempDir
+    # A GitHub archive keeps its files in one top folder, e.g. 'Scoop-master'.
+    # A single 'bucket' folder is content: a bucket can consist of manifests only
+    $entries = @(Get-ChildItem -Path $unzipTempDir -Force)
+    $root = if ($entries.Count -eq 1 -and $entries[0].PSIsContainer -and $entries[0].Name -ne 'bucket') { $entries[0].FullName } else { $unzipTempDir }
+    Copy-Item "$root\*" $Destination -Recurse -Force
+    Remove-Item $unzipTempDir -Recurse -Force
+    Remove-Item $zipFile
+}
+
 function Install-Scoop {
     Write-InstallInfo 'Initializing...'
     # Check prerequisites
@@ -611,74 +741,12 @@ function Install-Scoop {
     # Enable TLS 1.2
     Optimize-SecurityProtocol
 
-    # Download scoop from GitHub
+    # Download scoop and the main bucket
     Write-InstallInfo 'Downloading...'
-    $downloader = Get-Downloader
-    [bool]$downloadZipsRequired = $True
-
-    if (Test-CommandAvailable('git')) {
-        $old_https = $env:HTTPS_PROXY
-        $old_http = $env:HTTP_PROXY
-        try {
-            if ($downloader.Proxy) {
-                #define env vars for git when behind a proxy
-                $Env:HTTP_PROXY = $downloader.Proxy.Address
-                $Env:HTTPS_PROXY = $downloader.Proxy.Address
-            }
-            Write-Verbose "Cloning $SCOOP_PACKAGE_GIT_REPO to $SCOOP_APP_DIR"
-            git clone -q $SCOOP_PACKAGE_GIT_REPO $SCOOP_APP_DIR
-            if (-not $?) {
-                throw 'Cloning failed. Falling back to downloading zip files.'
-            }
-            Write-Verbose "Cloning $SCOOP_MAIN_BUCKET_GIT_REPO to $SCOOP_MAIN_BUCKET_DIR"
-            git clone -q $SCOOP_MAIN_BUCKET_GIT_REPO $SCOOP_MAIN_BUCKET_DIR
-            if (-not $?) {
-                throw 'Cloning failed. Falling back to downloading zip files.'
-            }
-            $downloadZipsRequired = $False
-        } catch {
-            Write-Warning "$($_.Exception.Message)"
-            $Global:LASTEXITCODE = 0
-        } finally {
-            $env:HTTPS_PROXY = $old_https
-            $env:HTTP_PROXY = $old_http
-        }
-    }
-
-    if ($downloadZipsRequired) {
-        # 1. download scoop
-        $scoopZipfile = "$SCOOP_APP_DIR\scoop.zip"
-        if (!(Test-Path $SCOOP_APP_DIR)) {
-            New-Item -Type Directory $SCOOP_APP_DIR | Out-Null
-        }
-        Write-Verbose "Downloading $SCOOP_PACKAGE_REPO to $scoopZipfile"
-        $downloader.downloadFile($SCOOP_PACKAGE_REPO, $scoopZipfile)
-        # 2. download scoop main bucket
-        $scoopMainZipfile = "$SCOOP_MAIN_BUCKET_DIR\scoop-main.zip"
-        if (!(Test-Path $SCOOP_MAIN_BUCKET_DIR)) {
-            New-Item -Type Directory $SCOOP_MAIN_BUCKET_DIR | Out-Null
-        }
-        Write-Verbose "Downloading $SCOOP_MAIN_BUCKET_REPO to $scoopMainZipfile"
-        $downloader.downloadFile($SCOOP_MAIN_BUCKET_REPO, $scoopMainZipfile)
-
-        # Extract files from downloaded zip
-        Write-InstallInfo 'Extracting...'
-        # 1. extract scoop
-        $scoopUnzipTempDir = "$SCOOP_APP_DIR\_tmp"
-        Write-Verbose "Extracting $scoopZipfile to $scoopUnzipTempDir"
-        Expand-ZipArchive $scoopZipfile $scoopUnzipTempDir
-        Copy-Item "$scoopUnzipTempDir\scoop-*\*" $SCOOP_APP_DIR -Recurse -Force
-        # 2. extract scoop main bucket
-        $scoopMainUnzipTempDir = "$SCOOP_MAIN_BUCKET_DIR\_tmp"
-        Write-Verbose "Extracting $scoopMainZipfile to $scoopMainUnzipTempDir"
-        Expand-ZipArchive $scoopMainZipfile $scoopMainUnzipTempDir
-        Copy-Item "$scoopMainUnzipTempDir\Main-*\*" $SCOOP_MAIN_BUCKET_DIR -Recurse -Force
-
-        # Cleanup
-        Remove-Item $scoopUnzipTempDir -Recurse -Force
-        Remove-Item $scoopZipfile
-        Remove-Item $scoopMainUnzipTempDir -Recurse -Force
-        Remove-Item $scoopMainZipfile
+    $source = Get-InstallSource
+    Import-Repository -GitUrl $source.AppGit -ZipSource $source.AppZip -Destination $SCOOP_APP_DIR
+    if ($source.MainBucketGit -or $source.MainBucketZip) {
+        Import-Repository -GitUrl $source.MainBucketGit -ZipSource $source.MainBucketZip -Destination $SCOOP_MAIN_BUCKET_DIR
     }
     # Create the scoop shim
     Import-ScoopShim
@@ -686,6 +754,7 @@ function Install-Scoop {
     Add-ShimsDirToPath
     # Setup initial configuration of Scoop
     Add-DefaultConfig
+    Add-SourceConfig -Source $source
 
     Write-InstallInfo 'Scoop was installed successfully!' -ForegroundColor DarkGreen
     Write-InstallInfo "Type 'scoop help' for instructions."
