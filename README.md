@@ -66,21 +66,34 @@ $env:SCOOP_GLOBAL='F:\GlobalScoopApps'
 irm get.scoop.sh | iex
 ```
 
-#### For Admin
+#### Eager Checks
+
+Before installation, the installer runs eager checks and aborts if any of them
+fail. Eager checks ensure that the installation is performed according to
+recommended practices. If you know what you are doing, you can pass the
+`-Force` parameter to skip these eager checks.
+
+When `-Force` is used, the installer prints a warning, and all other critical
+checks are still enforced.
+
+```powershell
+irm get.scoop.sh -outfile 'install.ps1'
+.\install.ps1 -Force
+# or one-liner
+iex "& {$(irm get.scoop.sh)} -Force"
+```
+
+##### For Admin
 
 Installation under the administrator console has been disabled by default for
 security considerations. If you know what you are doing and want to install
-Scoop as administrator. Please download the installer and manually execute it
-with the `-RunAsAdmin` parameter in an elevated console. Here is the example:
+Scoop as administrator. Please execute the installer with the `-Force` or
+`-RunAsAdmin` parameter in an elevated console. Here is the example:
 
 ```powershell
 irm get.scoop.sh -outfile 'install.ps1'
 .\install.ps1 -RunAsAdmin [-OtherParameters ...]
-```
-
-What if I don't care and just want a one-line command:
-
-```powershell
+# or one-liner
 iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
 ```
 

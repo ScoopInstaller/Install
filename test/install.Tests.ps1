@@ -127,6 +127,52 @@ Describe 'Test-ValidateParameter' -Tag 'PathValidation' {
             $Message -like "*'$InvalidPath' exists and is not empty*"
         }
     }
+    It 'allows non-empty path <PathVariable> when Force is specified' -TestCases @(
+        @{ PathVariable = 'SCOOP_DIR'; ValidLeaf = 'valid-root-nonempty-force' }
+        @{ PathVariable = 'SCOOP_GLOBAL_DIR'; ValidLeaf = 'valid-global-nonempty-force' }
+    ) {
+        param(
+            [string] $PathVariable,
+            [string] $ValidLeaf
+        )
+
+        Mock Deny-Install {}
+
+        $ValidPath = Join-Path $TestDrive $ValidLeaf
+        New-Item -Path $ValidPath -ItemType Directory | Out-Null
+        New-Item -Path (Join-Path $ValidPath 'dummy.txt') -ItemType File | Out-Null
+
+        Set-Variable -Name $PathVariable -Value $ValidPath
+        $Force = $true
+
+        Test-ValidateParameter
+
+        Should -Invoke Deny-Install -Times 0 -Exactly
+    }
+
+    It 'still rejects invalid characters in <PathVariable> when Force is specified' -TestCases @(
+        @{ PathVariable = 'SCOOP_DIR'; InvalidLeaf = 'invalid-root-force-with*asterisk' }
+        @{ PathVariable = 'SCOOP_GLOBAL_DIR'; InvalidLeaf = 'invalid-global-force-with*asterisk' }
+        @{ PathVariable = 'SCOOP_CACHE_DIR'; InvalidLeaf = 'invalid-cache-force-with*asterisk' }
+    ) {
+        param(
+            [string] $PathVariable,
+            [string] $InvalidLeaf
+        )
+
+        Mock Deny-Install {}
+
+        $InvalidPath = Join-Path $TestDrive $InvalidLeaf
+
+        Set-Variable -Name $PathVariable -Value $InvalidPath
+        $Force = $true
+
+        Test-ValidateParameter
+
+        Should -Invoke Deny-Install -Times 1 -Exactly -ParameterFilter {
+            $Message -like "*'$InvalidPath' is not a valid path*"
+        }
+    }
 }
 
 Describe 'Test-CommandAvailable' -Tag 'CommandLine' {

@@ -25,3 +25,25 @@ scoop help
 if (Test-Path -Path $ConfigFile) {
     Get-Content -Raw -Path $ConfigFile | Write-Output
 }
+
+# Force installation into pre-populated directories
+$ForceScoopDir = "$Env:USERPROFILE\force_scoop"
+$ForceScoopGlobalDir = "$Env:USERPROFILE\force_scoop_global"
+New-Item -Path $ForceScoopDir -ItemType Directory -Force | Out-Null
+New-Item -Path $ForceScoopGlobalDir -ItemType Directory -Force | Out-Null
+$ForceScoopMarker = Join-Path $ForceScoopDir 'marker.txt'
+$ForceGlobalMarker = Join-Path $ForceScoopGlobalDir 'marker.txt'
+Set-Content -Path $ForceScoopMarker -Value 'keep'
+Set-Content -Path $ForceGlobalMarker -Value 'keep'
+$ForceOutput = & "$WorkingRoot\install.ps1" -ScoopDir $ForceScoopDir -ScoopGlobalDir $ForceScoopGlobalDir -Force 2>&1 | Out-String
+if ($ForceOutput -notmatch 'WARNING: Eager checks skipped') {
+    throw 'Expected -Force warning was not emitted'
+}
+if (-not (Test-Path -Path $ForceScoopMarker)) {
+    throw 'Existing file in Scoop directory was not preserved'
+}
+if (-not (Test-Path -Path $ForceGlobalMarker)) {
+    throw 'Existing file in Scoop global directory was not preserved'
+}
+Write-Output "$ForceScoopDir\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+scoop help
