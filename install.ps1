@@ -50,6 +50,9 @@
     Use the credentials of the current user for the proxy server that is specified by the -Proxy parameter.
 .PARAMETER RunAsAdmin
     Force to run the installer as administrator.
+    Deprecated, use `-Force` instead.
+.PARAMETER Force
+    Skip eager checks and proceed with the installation forcefully.
 .LINK
     https://scoop.sh
 .LINK
@@ -63,7 +66,8 @@ param(
     [Uri] $Proxy,
     [System.Management.Automation.PSCredential] $ProxyCredential,
     [Switch] $ProxyUseDefaultCredentials,
-    [Switch] $RunAsAdmin
+    [Switch] $RunAsAdmin,
+    [Switch] $Force
 )
 
 # Disable StrictMode in this script
@@ -148,7 +152,7 @@ function Test-ValidateParameter {
         Deny-Install "'$SCOOP_DIR' is a file, please remove it or specify another path."
     }
 
-    if ((Test-Path $SCOOP_DIR -PathType Container) -and (Test-Path "$SCOOP_DIR\*")) {
+    if (-not $Force -and (Test-Path $SCOOP_DIR -PathType Container) -and (Test-Path "$SCOOP_DIR\*")) {
         Deny-Install "'$SCOOP_DIR' exists and is not empty, please specify another path."
     }
 
@@ -156,7 +160,7 @@ function Test-ValidateParameter {
         Deny-Install "'$SCOOP_GLOBAL_DIR' is a file, please remove it or specify another path."
     }
 
-    if ((Test-Path $SCOOP_GLOBAL_DIR -PathType Container) -and (Test-Path "$SCOOP_GLOBAL_DIR\*")) {
+    if (-not $Force -and (Test-Path $SCOOP_GLOBAL_DIR -PathType Container) -and (Test-Path "$SCOOP_GLOBAL_DIR\*")) {
         Deny-Install "'$SCOOP_GLOBAL_DIR' exists and is not empty, please specify another path."
     }
 
@@ -188,7 +192,7 @@ function Test-Prerequisite {
     }
 
     # Detect if RunAsAdministrator, there is no need to run as administrator when installing Scoop
-    if (!$RunAsAdmin -and (Test-IsAdministrator)) {
+    if (!$RunAsAdmin -and !$Force -and (Test-IsAdministrator)) {
         # Exception: CI, Windows Sandbox
         $exception = $env:CI -or ($env:USERNAME -eq 'WDAGUtilityAccount')
         if (!$exception) {
@@ -604,6 +608,9 @@ function Test-CommandAvailable {
 
 function Install-Scoop {
     Write-InstallInfo 'Initializing...'
+    if ($Force -or $RunAsAdmin) {
+        Write-InstallInfo 'WARNING: Eager checks skipped.' -ForegroundColor Yellow
+    }
     # Check prerequisites
     Test-Prerequisite
     # Validate install parameters
