@@ -14,7 +14,7 @@ $ConfigFile = "$Env:USERPROFILE\.config\scoop\config.json"
 Write-Output '::group::Typical installation'
 & "$WorkingRoot\install.ps1"
 scoop help
-Remove-Item -Path "$Env:USERPROFILE\scoop" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$Env:USERPROFILE\scoop" -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
 Write-Output '::endgroup::'
 
 # Fall back to download zips when git not available
@@ -28,7 +28,8 @@ scoop help
 if (Test-Path -Path $ConfigFile) {
     Get-Content -Raw -Path $ConfigFile | Write-Output
 }
-Remove-Item -Path $CustomScoopDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $CustomScoopDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
+git config --global --unset protocol.https.allow
 Write-Output '::endgroup::'
 
 # Force installation into pre-populated directories
@@ -53,6 +54,6 @@ if (-not (Test-Path -Path $ForceGlobalMarker)) {
 }
 Write-Output "$ForceScoopDir\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 scoop help
-Remove-Item -Path $ForceScoopDir -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -Path $ForceScoopGlobalDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $ForceScoopDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
+Remove-Item -Path $ForceScoopGlobalDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
 Write-Output '::endgroup::'
