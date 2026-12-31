@@ -11,13 +11,16 @@ $WorkingRoot = "$PSScriptRoot\..\.."
 $ConfigFile = "$Env:USERPROFILE\.config\scoop\config.json"
 
 # Typical installation
+Write-Output '::group::Typical installation'
 & "$WorkingRoot\install.ps1"
 scoop help
 Remove-Item -Path "$Env:USERPROFILE\scoop" -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output '::endgroup::'
 
 # Fall back to download zips when git not available
 git config --global protocol.https.allow never
 # Custom installation directory
+Write-Output '::group::Custom installation directory'
 $CustomScoopDir = "$Env:USERPROFILE\custom_scoop"
 & "$WorkingRoot\install.ps1" -ScoopDir $CustomScoopDir
 Write-Output "$CustomScoopDir\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -26,8 +29,10 @@ if (Test-Path -Path $ConfigFile) {
     Get-Content -Raw -Path $ConfigFile | Write-Output
 }
 Remove-Item -Path $CustomScoopDir -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output '::endgroup::'
 
 # Force installation into pre-populated directories
+Write-Output '::group::Force installation'
 $ForceScoopDir = "$Env:USERPROFILE\force_scoop"
 $ForceScoopGlobalDir = "$Env:USERPROFILE\force_scoop_global"
 New-Item -Path $ForceScoopDir -ItemType Directory -Force | Out-Null
@@ -48,4 +53,6 @@ if (-not (Test-Path -Path $ForceGlobalMarker)) {
 }
 Write-Output "$ForceScoopDir\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 scoop help
-scoop uninstall scoop
+Remove-Item -Path $ForceScoopDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $ForceScoopGlobalDir -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output '::endgroup::'
