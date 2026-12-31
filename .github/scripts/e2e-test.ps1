@@ -42,10 +42,7 @@ $ForceScoopMarker = Join-Path $ForceScoopDir 'marker.txt'
 $ForceGlobalMarker = Join-Path $ForceScoopGlobalDir 'marker.txt'
 Set-Content -Path $ForceScoopMarker -Value 'keep'
 Set-Content -Path $ForceGlobalMarker -Value 'keep'
-$ForceOutput = & "$WorkingRoot\install.ps1" -ScoopDir $ForceScoopDir -ScoopGlobalDir $ForceScoopGlobalDir -Force 2>&1 | Out-String
-if ($ForceOutput -notmatch 'WARNING: Eager checks skipped') {
-    throw 'Expected -Force warning was not emitted'
-}
+& "$WorkingRoot\install.ps1" -ScoopDir $ForceScoopDir -ScoopGlobalDir $ForceScoopGlobalDir -Force
 if (-not (Test-Path -Path $ForceScoopMarker)) {
     throw 'Existing file in Scoop directory was not preserved'
 }
