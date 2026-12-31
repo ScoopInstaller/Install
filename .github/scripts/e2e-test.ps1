@@ -25,6 +25,7 @@ scoop help
 if (Test-Path -Path $ConfigFile) {
     Get-Content -Raw -Path $ConfigFile | Write-Output
 }
+Remove-Item -Path $CustomScoopDir -Recurse -Force -ErrorAction SilentlyContinue
 
 # Force installation into pre-populated directories
 $ForceScoopDir = "$Env:USERPROFILE\force_scoop"
@@ -47,3 +48,4 @@ if (-not (Test-Path -Path $ForceGlobalMarker)) {
 }
 Write-Output "$ForceScoopDir\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 scoop help
+scoop uninstall scoop
